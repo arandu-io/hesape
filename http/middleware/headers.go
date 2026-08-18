@@ -9,7 +9,8 @@ import (
 // SecurityHeaders applies the default headers.
 //
 // The CSP is restrictive on purpose and still works with HTMX, because HTMX
-// operates through attributes rather than inline script. There is no global
+// operates through attributes rather than inline script. A module that truly
+// needs inline code asks for an explicit nonce -- there is no global
 // 'unsafe-inline' in this framework.
 func SecurityHeaders(dev bool) hhttp.Middleware {
 	csp := "default-src 'self'; " +
@@ -36,8 +37,6 @@ func SecurityHeaders(dev bool) hhttp.Middleware {
 			h.Set("Content-Security-Policy", csp)
 			h.Set("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
 			h.Set("Cross-Origin-Opener-Policy", "same-origin")
-			h.Set("Cross-Origin-Resource-Policy", "same-origin")
-			h.Set("Origin-Agent-Cluster", "?1")
 			if !dev {
 				// HSTS over plain HTTP would pin localhost to https and break
 				// every developer's machine, so it is production only.
