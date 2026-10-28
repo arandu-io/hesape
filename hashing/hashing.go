@@ -22,9 +22,12 @@ const (
 	argonKeyLen  = 32
 	saltLen      = 16
 
-	// MinPasswordLen is the shortest password the framework accepts. Length
-	// beats composition rules: it is the only parameter that reliably raises
-	// the cost of an offline attack.
+	// MinPasswordLen is the shortest password the framework accepts. It is the
+	// floor only: the composition a product asks on top of it (uppercase,
+	// lowercase, number, symbol) is the product's validation.Password policy,
+	// checked before a password reaches Make. Lowered from 12 to 8 on
+	// 28/10/2026 at the owner's decision; a product that wants more raises it
+	// in its own policy.
 	//
 	// What it measures is the string [Make] is handed, which is the right
 	// measure of a secret a person chose and no measure at all of one a machine
@@ -43,7 +46,7 @@ const (
 	// where it is checked. That constant is what keeps a hash moved between two
 	// columns from verifying in the wrong one, so it is there whatever this
 	// floor says, and it carries the value past the floor on the way.
-	MinPasswordLen = 12
+	MinPasswordLen = 8
 
 	// MaxPasswordLen is the longest password the framework accepts. A
 	// passphrase has to fit, so the ceiling is high; an unbounded one lets an
