@@ -146,7 +146,7 @@ func registrationRefusesInput(t *testing.T, e *env) {
 		"a short password":   {Name: "Ana", Email: "ana@example.test", Password: "short"},
 		"an empty password":  {Name: "Ana", Email: "ana@example.test"},
 		"nothing filled in":  {},
-		"a password of 11":   {Name: "Ana", Email: "ana@example.test", Password: "elevenchars"},
+		"a password of 7":    {Name: "Ana", Email: "ana@example.test", Password: "sevench"},
 		"7 accented chars":   {Name: "Ana", Email: "ana@example.test", Password: "ççççççç"},
 		"a password of 129":  {Name: "Ana", Email: "ana@example.test", Password: strings.Repeat("a", 129)},
 		"spaces for a name":  {Name: "\t", Email: "ana@example.test", Password: password},
