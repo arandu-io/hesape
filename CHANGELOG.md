@@ -1,5 +1,14 @@
 # Release Notes
 
+## Unreleased
+
+- pagination: `ListingResult` and `ListingState` encode to JSON with the state
+  of the table (search, sort, direction, page, page size, selected facet values,
+  hidden columns) and the count of every facet value
+  (`{"value","count","selected"}`), so a client that draws the table itself, such
+  as the native app reading `application/vnd.arandu.view+json`, receives them.
+  The keys of a result are now `state`, `page` and `facets`; see `UPGRADE.md`.
+
 ## [v0.88.1](https://github.com/arandu-io/hesape/compare/v0.88.0...v0.88.1) - 2026-10-29
 
 **Full Changelog**: https://github.com/arandu-io/hesape/compare/v0.88.0...v0.88.1
