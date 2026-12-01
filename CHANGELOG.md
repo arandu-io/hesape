@@ -1,5 +1,17 @@
 # Release Notes
 
+## [v0.112.0](https://github.com/arandu-io/hesape/compare/v0.111.1...v0.112.0) - 2026-11-30
+
+**Full Changelog**: https://github.com/arandu-io/hesape/compare/v0.111.1...v0.112.0
+
+## v0.112.0
+
+- **hashing: the shortest password is configurable.** `hashing.Make` refused anything under `hashing.MinPasswordLen`, a constant of 12, so an application whose policy is shorter could not store a password its own checklist had accepted. `hashing.MinLength()` is now the minimum: it reads `AUTH_PASSWORD_MIN_LENGTH` and answers 12 when the variable is unset, empty or not a whole number, never less than `hashing.PasswordFloor` (8) and never more than `hashing.MaxPasswordLen` (128). `Make` and the account rules (`Register`, `ChangePassword`) ask it, so the length an account refuses and the length the hash refuses are one number. `hashing.ValidateConfig()` returns an error for a value that `MinLength` had to correct, for a boot that should stop instead. `MinPasswordLen` stays, as the default.
+- **What an application changes.** Nothing, to keep 12. To use the owner's policy of 8, set `AUTH_PASSWORD_MIN_LENGTH=8` and call `hashing.ValidateConfig()` at boot.
+- **filesystem/s3: an upload streams.** `Put` read the whole body before sending it, so a file of hundreds of megabytes did not fit. It now reads the body one part at a time (`Config.PartSize`, 16 MiB by default, 5 MiB to 5 GiB; `filesystem.Config.PartSize` for the driver) and holds one part in memory. A body of at most one part is still a single PUT. A larger one is a multipart upload: each part is signed and sent in order, a part that failed on the network or with a 5xx or 429 is sent again (three attempts), and an upload that fails for any reason, a canceled context included, is aborted at the bucket so no orphan parts are left to be billed. A `CompleteMultipartUpload` answered 200 with an `Error` body is an error. `Get` already returned the response body unread and still does.
+- **filesystem/s3: no overall timeout on the default client.** `http.Client.Timeout` counts until the response body has been read, so the 30-second client cut a long download off in the middle of a healthy transfer. The client `New` builds now waits two minutes for the bucket to answer, and an upload request carries a ten-minute deadline of its own. A client passed in `Config.Client` is the caller's to bound.
+- **What an application changes.** Nothing. The part size is optional: an application that wants a size other than 16 MiB sets `filesystem.Config.PartSize` from whatever variable it reads.
+
 ## [v0.111.1](https://github.com/arandu-io/hesape/compare/v0.111.0...v0.111.1) - 2026-11-23
 
 **Full Changelog**: https://github.com/arandu-io/hesape/compare/v0.111.0...v0.111.1
