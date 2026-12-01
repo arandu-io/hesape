@@ -1,5 +1,14 @@
 # Release Notes
 
+## [v0.113.1](https://github.com/arandu-io/hesape/compare/v0.113.0...v0.113.1) - 2026-12-01
+
+**Full Changelog**: https://github.com/arandu-io/hesape/compare/v0.113.0...v0.113.1
+
+## v0.113.1
+
+- **view: YPY v0.1.2, boosted links work in Chrome 124-133 again.** `view/assets/ypy.min.js` called `Document.parseHTMLUnsafe(html, {})`; Chrome 124-133 accept one argument and throw `TypeError: Overload resolution failed` on two, and the `DOMParser` fallback never ran, so on an Android phone with that Chrome every boosted link did nothing and polling never updated (forms, which do not parse a response as a document, kept working). YPY v0.1.2 tries the call with the options, then with one argument, then `DOMParser`. Found in the Android QA of IA Osun.
+- **What an application changes.** Nothing: raise the requirement to `v0.113.1`.
+
 ## [v0.113.0](https://github.com/arandu-io/hesape/compare/v0.112.0...v0.113.0) - 2026-12-01
 
 **Full Changelog**: https://github.com/arandu-io/hesape/compare/v0.112.0...v0.113.0

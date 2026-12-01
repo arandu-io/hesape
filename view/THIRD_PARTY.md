@@ -22,9 +22,9 @@ version inside the file.
 
 | | |
 |---|---|
-| Version | 0.1.1 |
+| Version | 0.1.2 |
 | Author | HYZIS - SERVICOS DIGITAIS LTDA - EPP |
-| Home | https://github.com/ypy-develop/ypy (tag v0.1.1; the files are `dist/embed/ypy.min.js` and `dist/embed/ext/ypy-csrf.min.js`, the builds without the source map comment) |
+| Home | https://github.com/ypy-develop/ypy (tag v0.1.2; the files are `dist/embed/ypy.min.js` and `dist/embed/ext/ypy-csrf.min.js`, the builds without the source map comment) |
 | License | MIT |
 
 `ypy.min.js` is the core of YPY (`dist/embed/ypy.min.js`) as it is built, with its
