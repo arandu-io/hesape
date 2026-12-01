@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // Surface identifies one machine-facing HTTP representation.
@@ -71,6 +72,23 @@ type Config struct {
 	MaxDocuments int
 	// MaxBytes refuses a representation larger than this many bytes.
 	MaxBytes int
+	// SitemapSources are large sets of URLs the application pages itself. With
+	// at least one, /sitemap.xml is an index and every slice is served at
+	// /sitemaps/<name>-<n>.xml, up to MaxSitemapURLs URLs each; the Catalog is
+	// sliced too, as the source "pages". Without any, /sitemap.xml lists the
+	// Catalog's documents, as it always did.
+	SitemapSources []SitemapSource
+	// SitemapGzip serves slices compressed to clients that accept it.
+	SitemapGzip bool
+	// SitemapCacheBytes bounds the generated slices kept in memory. Zero keeps
+	// 32 MiB; negative keeps none, and the slice is streamed from its source.
+	SitemapCacheBytes int
+	// SitemapMaxAge is the Cache-Control max-age of a slice. Zero is one hour.
+	SitemapMaxAge time.Duration
+	// IndexNowKey is the IndexNow ownership key. When set, the module serves it
+	// at /<key>.txt, and NewIndexNow submits URLs with it. 8 to 128 characters
+	// of letters, digits and dashes.
+	IndexNowKey string
 }
 
 // RobotsPolicy is the application's public crawler policy.
@@ -154,6 +172,25 @@ func (c Config) normalized() (Config, error) {
 			return Config{}, ErrInvalidConfig
 		}
 		c.Origin = strings.TrimSuffix(u.String(), "/")
+	}
+	if c.SitemapCacheBytes == 0 {
+		c.SitemapCacheBytes = defaultSitemapCacheBytes
+	}
+	if c.SitemapMaxAge <= 0 {
+		c.SitemapMaxAge = defaultSitemapMaxAge
+	}
+	if c.IndexNowKey != "" && !validIndexNowKey(c.IndexNowKey) {
+		return Config{}, ErrInvalidConfig
+	}
+	seenSource := map[string]struct{}{}
+	for _, src := range c.SitemapSources {
+		if src == nil || !validSourceName(src.Name()) {
+			return Config{}, ErrInvalidConfig
+		}
+		if _, dup := seenSource[src.Name()]; dup {
+			return Config{}, ErrInvalidConfig
+		}
+		seenSource[src.Name()] = struct{}{}
 	}
 	if c.SitemapStylesheet != "" && !safePath(c.SitemapStylesheet) {
 		return Config{}, ErrInvalidConfig

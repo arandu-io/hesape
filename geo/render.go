@@ -48,6 +48,10 @@ func (m *Module) robots(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Module) sitemap(w http.ResponseWriter, r *http.Request) {
+	if len(m.config.SitemapSources) > 0 {
+		m.sitemapIndex(w, r)
+		return
+	}
 	docs, err := m.documents(r.Context())
 	if err != nil {
 		m.failure(w, err)

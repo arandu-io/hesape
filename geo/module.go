@@ -12,6 +12,7 @@ import (
 type Module struct {
 	config  Config
 	catalog Catalog
+	slices  *sliceCache
 }
 
 // NewModule creates a GEO module. Boot validates its configured public origin.
@@ -29,6 +30,9 @@ func (m *Module) Boot(context.Context) error {
 		return err
 	}
 	m.config = config
+	if config.SitemapCacheBytes > 0 && (config.Surfaces.Has(Sitemap) && len(config.SitemapSources) > 0) {
+		m.slices = newSliceCache(config.SitemapCacheBytes)
+	}
 	return nil
 }
 
@@ -49,18 +53,24 @@ func (m *Module) HTTPRoutes() []HTTPRoute {
 	if !m.config.Enabled {
 		return nil
 	}
-	routes := make([]HTTPRoute, 0, 4)
+	routes := make([]HTTPRoute, 0, 6)
 	if m.config.Surfaces.Has(Robots) {
 		routes = append(routes, HTTPRoute{Method: http.MethodGet, Path: "/robots.txt", Name: "robots", Handler: http.HandlerFunc(m.robots)})
 	}
 	if m.config.Surfaces.Has(Sitemap) {
 		routes = append(routes, HTTPRoute{Method: http.MethodGet, Path: "/sitemap.xml", Name: "sitemap", Handler: http.HandlerFunc(m.sitemap)})
+		if len(m.config.SitemapSources) > 0 {
+			routes = append(routes, HTTPRoute{Method: http.MethodGet, Path: "/sitemaps/{file}", Name: "sitemap.slice", Handler: http.HandlerFunc(m.sitemapSlice)})
+		}
 	}
 	if m.config.Surfaces.Has(LLMs) {
 		routes = append(routes, HTTPRoute{Method: http.MethodGet, Path: "/llms.txt", Name: "llms", Handler: http.HandlerFunc(m.llms)})
 	}
 	if m.config.Surfaces.Has(LLMsFull) {
 		routes = append(routes, HTTPRoute{Method: http.MethodGet, Path: "/llms-full.txt", Name: "llms.full", Handler: http.HandlerFunc(m.llmsFull)})
+	}
+	if m.config.IndexNowKey != "" && m.config.Indexing {
+		routes = append(routes, HTTPRoute{Method: http.MethodGet, Path: "/" + m.config.IndexNowKey + ".txt", Name: "indexnow.key", Handler: http.HandlerFunc(m.indexNowKey)})
 	}
 	return routes
 }
