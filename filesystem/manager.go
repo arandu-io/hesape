@@ -59,6 +59,12 @@ type Config struct {
 	Region    string
 	PathStyle bool
 
+	// PartSize is the size in bytes of each part of a multipart upload on an
+	// object storage disk, and so the most memory one upload holds. A file no
+	// larger than one part is sent whole. Zero is the driver's default, 16 MiB;
+	// S3 accepts 5 MiB to 5 GiB. It is ignored by the local driver.
+	PartSize int64
+
 	// AccessKey and SecretKey are the credentials, read from the
 	// environment and never written as literals. String and GoString leave
 	// both out, so a disk's configuration printed in a log line or an error

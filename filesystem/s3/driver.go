@@ -29,6 +29,7 @@ func Driver() filesystem.DriverCreator {
 			AccessKey: cfg.AccessKey,
 			SecretKey: cfg.SecretKey,
 			PathStyle: cfg.PathStyle,
+			PartSize:  cfg.PartSize,
 		})
 		if err != nil {
 			// A nil *AwsS3V3Adapter returned as an Adapter would be an
