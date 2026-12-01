@@ -19,6 +19,14 @@
 // contain can be produced and read back on this side. Reading one does not need
 // it -- [Check] accepts bcrypt on its own.
 //
+// The shortest password [Make] takes is [MinLength]: 12 characters until the
+// deployment sets AUTH_PASSWORD_MIN_LENGTH, never below [PasswordFloor] (8) and
+// never above [MaxPasswordLen] (128). It is the only setting this package reads
+// from the environment, because it is policy and not a cost factor: lowering it
+// to the floor is a decision about what people may choose, where weakening the
+// argon2 parameters would be a way to break the hash without noticing.
+// [ValidateConfig] is what a boot calls to refuse a value that cannot be read.
+//
 // [AuthHasher] is an adapter, not a hasher. hesape/auth declares a narrower
 // three-method contract that has nowhere to put an error, and [ForAuth] puts a
 // [Hasher] behind it. ForAuth(nil) is [Make] and [Check], which is what an

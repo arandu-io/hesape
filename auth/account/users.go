@@ -129,7 +129,7 @@ func (s *Users) VerifyCredentials(ctx context.Context, tenant, email, password, 
 //
 // Hooks.Prepare runs first and may refuse, complete the registration or fill
 // the application's own columns. A name, an address and a password of
-// hashing.MinPasswordLen to hashing.MaxPasswordLen characters are required
+// hashing.MinLength to hashing.MaxPasswordLen characters are required
 // after it, and checked before anything is authorized or hashed. The insert,
 // Hooks.AfterCreate, Hooks.AfterRegister and the event share one transaction -- the caller's, when
 // ctx already carries one -- so an account is never stored without its event.
@@ -366,7 +366,7 @@ func (s *Users) ConfirmPassword(ctx context.Context, subject auth.Subject, passw
 // one is confirmed, under the Grant the user policy issues for ActionUserUpdate,
 // and stores PasswordChanged.
 //
-// A new password outside hashing.MinPasswordLen to hashing.MaxPasswordLen
+// A new password outside hashing.MinLength to hashing.MaxPasswordLen
 // characters is refused as a validation error on the password field before
 // anything is checked or counted.
 func (s *Users) ChangePassword(ctx context.Context, subject auth.Subject, current, next, client string) (Account, error) {
@@ -731,5 +731,5 @@ var _ FactorUsers = (*Users)(nil)
 // refused by Make, after the checks before it had already run.
 func passwordFits(password string) bool {
 	n := utf8.RuneCountInString(password)
-	return n >= hashing.MinPasswordLen && n <= hashing.MaxPasswordLen
+	return n >= hashing.MinLength() && n <= hashing.MaxPasswordLen
 }
