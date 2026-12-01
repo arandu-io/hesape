@@ -38,6 +38,18 @@
 // deliberate: this package speaks the operations the [filesystem.Adapter]
 // contract needs, and nothing else.
 //
+// # Uploads of any size
+//
+// [AwsS3V3Adapter.Put] holds at most one part in memory, whatever the size of
+// the body. A body that fits in one part ([Config.PartSize], 16 MiB unless the
+// configuration says otherwise) is sent with a single PUT. A larger one is sent
+// as a multipart upload, one part at a time, read from the body as it goes and
+// aborted at the bucket if anything fails, so a CSV of hundreds of megabytes or a
+// 2.3 GB archive costs the memory of one part and leaves no orphan parts to be
+// billed for. [AwsS3V3Adapter.Get] hands back the response body unread: the
+// caller reads it as it arrives, and the adapter's own client puts no deadline
+// on how long that takes.
+//
 // # It never sees a tenant
 //
 // Every method takes a stored path that [filesystem.Key] already built. That is
@@ -85,6 +97,14 @@ type Config struct {
 	// PathStyle puts the bucket in the path rather than in the host. R2 and
 	// MinIO want it; Amazon deprecated it.
 	PathStyle bool
+	// PartSize is the size of each part of a multipart upload, in bytes, and
+	// with it the most memory one [AwsS3V3Adapter.Put] holds. A body no larger
+	// than one part is sent with a single PUT. Zero is [DefaultPartSize]; the
+	// protocol allows [MinPartSize] to [MaxPartSize], and New refuses anything
+	// else. An object takes at most 10,000 parts, so the largest one this
+	// adapter can store is 10,000 times PartSize: raise it for objects past
+	// 160 GB with the default.
+	PartSize int64
 }
 
 // R2Config is the short form for Cloudflare R2.
@@ -117,10 +137,28 @@ func R2(cfg R2Config) (*AwsS3V3Adapter, error) {
 	})
 }
 
+// The bounds of a part. The protocol refuses a part smaller than 5 MiB, except
+// the last one of an upload, and one larger than 5 GiB.
+const (
+	// DefaultPartSize is the part size when [Config.PartSize] is zero.
+	DefaultPartSize int64 = 16 << 20
+	// MinPartSize is the smallest part S3 accepts before the last one.
+	MinPartSize int64 = 5 << 20
+	// MaxPartSize is the largest part S3 accepts.
+	MaxPartSize int64 = 5 << 30
+)
+
 // AwsS3V3Adapter is a bucket, behind the [filesystem.Adapter] contract.
 type AwsS3V3Adapter struct {
 	cfg    Config
 	client *http.Client
+	// partSize is cfg.PartSize with the default applied.
+	partSize int64
+	// bounded is true when the adapter built its own client, which has no
+	// overall timeout so that a download can take as long as it takes. An upload
+	// then carries a deadline of its own; a client the caller supplied is the
+	// caller's to bound.
+	bounded bool
 	// scheme and host are the endpoint taken apart once, because putting the
 	// bucket in the host means rebuilding the URL on every call.
 	scheme string
@@ -141,6 +179,13 @@ func New(cfg Config) (*AwsS3V3Adapter, error) {
 		cfg.Region = "auto"
 	}
 	cfg.Endpoint = strings.TrimSuffix(cfg.Endpoint, "/")
+	if cfg.PartSize == 0 {
+		cfg.PartSize = DefaultPartSize
+	}
+	if cfg.PartSize < MinPartSize || cfg.PartSize > MaxPartSize {
+		return nil, fmt.Errorf("filesystem/s3: a part size of %d bytes is outside what S3 accepts, %d to %d (5 MiB to 5 GiB)",
+			cfg.PartSize, MinPartSize, MaxPartSize)
+	}
 
 	parsed, err := url.Parse(cfg.Endpoint)
 	if err != nil || parsed.Host == "" {
@@ -148,12 +193,46 @@ func New(cfg Config) (*AwsS3V3Adapter, error) {
 	}
 
 	client := cfg.Client
-	if client == nil {
+	owned := client == nil
+	if owned {
 		// The instrumented transport, so a slow bucket shows up on the timeline
 		// as an outbound call rather than as "other".
-		client = log.Client(30 * time.Second)
+		//
+		// The client is outside the outbound guard: it reaches the one endpoint
+		// the application configured for its bucket, never an address a request
+		// supplied, so there is no destination to refuse.
+		//
+		// No http.Client.Timeout: it runs until the response body has been read
+		// to the end, so a download of a few gigabytes would be cut off at the
+		// deadline in the middle of a perfectly healthy transfer. What is bounded
+		// instead is the wait for the bucket to answer, here, and each upload,
+		// where it is made.
+		client = &http.Client{Transport: log.Transport(transport())}
 	}
-	return &AwsS3V3Adapter{cfg: cfg, client: client, scheme: parsed.Scheme, host: parsed.Host}, nil
+	return &AwsS3V3Adapter{
+		cfg: cfg, client: client, partSize: cfg.PartSize, bounded: owned,
+		scheme: parsed.Scheme, host: parsed.Host,
+	}, nil
+}
+
+// answerTimeout is how long the default client waits for the bucket to start
+// answering a request, once the request has been sent.
+const answerTimeout = 2 * time.Minute
+
+// uploadTimeout bounds one upload request of the default client: a single PUT
+// or one part. It is a deadline for moving at most one part, not for the whole
+// object, so a multi-gigabyte upload is not limited by it.
+const uploadTimeout = 10 * time.Minute
+
+// transport is the default transport with a bound on the wait for an answer.
+func transport() http.RoundTripper {
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return http.DefaultTransport
+	}
+	t := base.Clone()
+	t.ResponseHeaderTimeout = answerTimeout
+	return t
 }
 
 var (
@@ -162,19 +241,43 @@ var (
 )
 
 // Put uploads a file.
+//
+// The body is read as it is sent and never held whole: at most one part of
+// [Config.PartSize] bytes is in memory. A body that fits in one part is a single
+// PUT; a larger one is a multipart upload, which is aborted at the bucket when
+// any part fails or the context ends, so no half-written object and no billed
+// orphan parts are left behind. Nothing is visible at the path until the last
+// part is accepted.
 func (a *AwsS3V3Adapter) Put(ctx context.Context, storedPath string, body io.Reader, contentType string) error {
-	// Buffered because SigV4 signs the payload hash, and a hash needs the whole
-	// body. Streaming uploads need the chunked signing variant, which is another
-	// four hundred lines for a case this package does not have yet -- a file that
-	// does not fit in memory is a multipart upload, and that is the trigger to
-	// write it.
-	payload, err := io.ReadAll(body)
-	if err != nil {
-		return fmt.Errorf("filesystem/s3: reading the body of %s: %w", storedPath, err)
-	}
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
+
+	first, err := readPart(body, nil, a.partSize)
+	if err != nil {
+		return fmt.Errorf("filesystem/s3: reading the body of %s: %w", storedPath, err)
+	}
+	if int64(len(first)) < a.partSize {
+		return a.putObject(ctx, storedPath, first, contentType)
+	}
+
+	// The first part is full, so there may be more. One byte read ahead decides
+	// between a single PUT of exactly one part and a multipart upload, and it is
+	// not lost: it is the first byte of the second part.
+	var ahead [1]byte
+	switch _, err := io.ReadFull(body, ahead[:]); {
+	case errors.Is(err, io.EOF):
+		return a.putObject(ctx, storedPath, first, contentType)
+	case err != nil:
+		return fmt.Errorf("filesystem/s3: reading the body of %s: %w", storedPath, err)
+	}
+	return a.putMultipart(ctx, storedPath, first, ahead[0], body, contentType)
+}
+
+// putObject is one PUT of a payload already in memory.
+func (a *AwsS3V3Adapter) putObject(ctx context.Context, storedPath string, payload []byte, contentType string) error {
+	ctx, cancel := a.uploadContext(ctx)
+	defer cancel()
 
 	req, err := a.request(ctx, http.MethodPut, storedPath, payload)
 	if err != nil {

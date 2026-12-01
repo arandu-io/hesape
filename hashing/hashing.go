@@ -22,9 +22,11 @@ const (
 	argonKeyLen  = 32
 	saltLen      = 16
 
-	// MinPasswordLen is the shortest password the framework accepts. Length
-	// beats composition rules: it is the only parameter that reliably raises
-	// the cost of an offline attack.
+	// MinPasswordLen is the shortest password the framework accepts when the
+	// deployment does not say otherwise: the default of [MinLength], which
+	// reads AUTH_PASSWORD_MIN_LENGTH and never goes below [PasswordFloor].
+	// Length beats composition rules: it is the only parameter that reliably
+	// raises the cost of an offline attack.
 	//
 	// What it measures is the string [Make] is handed, which is the right
 	// measure of a secret a person chose and no measure at all of one a machine
@@ -89,10 +91,12 @@ type Params struct {
 
 // Make returns the hash in PHC string format, which is self-describing and
 // therefore allows rehashing when parameters change.
+//
+// The password must be [MinLength] to [MaxPasswordLen] characters long.
 func Make(plain string) (string, error) {
-	switch n := len([]rune(plain)); {
-	case n < MinPasswordLen:
-		return "", fmt.Errorf("hashing: password must be at least %d characters", MinPasswordLen)
+	switch n, least := len([]rune(plain)), MinLength(); {
+	case n < least:
+		return "", fmt.Errorf("hashing: password must be at least %d characters", least)
 	case n > MaxPasswordLen:
 		return "", fmt.Errorf("hashing: password must be at most %d characters", MaxPasswordLen)
 	}

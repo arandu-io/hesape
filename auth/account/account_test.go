@@ -23,6 +23,7 @@ import (
 	"github.com/arandu-io/hesape/database"
 	"github.com/arandu-io/hesape/database/migrations"
 	"github.com/arandu-io/hesape/database/model"
+	"github.com/arandu-io/hesape/hashing"
 	"github.com/arandu-io/hesape/validation"
 )
 
@@ -220,6 +221,43 @@ func TestRefusalsHappenBeforeTheFirstStatement(t *testing.T) {
 		if after := counter.n.Load(); after != before {
 			t.Errorf("%s ran %d statements before it refused", name, after-before)
 		}
+	}
+}
+
+// TestThePasswordLengthRuleFollowsTheConfiguredMinimum: the rule an account
+// applies before it authorizes or counts anything is the one hashing.Make
+// enforces, so a deployment that configures 8 characters is not refused here at
+// 12, and one that configures nothing is still held to 12.
+func TestThePasswordLengthRuleFollowsTheConfiguredMinimum(t *testing.T) {
+	db, counter := noDatabase(t)
+	users := newUsers(t, db, account.Hooks{})
+	ctx := context.Background()
+	ana := auth.Subject{ID: "ana", Tenant: "tenant-a"}
+
+	change := func(password string) error {
+		_, err := users.ChangePassword(ctx, ana, "x", password, "ip")
+		return err
+	}
+	tooShort := func(err error) bool {
+		var problems validation.Errors
+		return errors.As(err, &problems) && strings.Join(problems["password"], " ") == "the new password is too short"
+	}
+
+	t.Setenv(hashing.EnvMinLength, "8")
+	before := counter.n.Load()
+	if err := change("Abcd1!x"); !tooShort(err) {
+		t.Errorf("7 characters with a minimum of 8 answered %v, want too short", err)
+	}
+	if counter.n.Load() != before {
+		t.Error("a password below the minimum ran a statement before it was refused")
+	}
+	if err := change("Abcd1!xy"); tooShort(err) {
+		t.Errorf("8 characters with a minimum of 8 were refused as too short: %v", err)
+	}
+
+	t.Setenv(hashing.EnvMinLength, "")
+	if err := change("Abcd1!xyzw1"); !tooShort(err) {
+		t.Errorf("11 characters with no configuration answered %v, want too short: the default is 12", err)
 	}
 }
 
