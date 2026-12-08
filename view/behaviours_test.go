@@ -81,3 +81,22 @@ func TestTheServedScriptIsTheOnlyPlaceBehavioursAreRegistered(t *testing.T) {
 		}
 	}
 }
+
+// Basecoat starts its components even when it arrives after the document loaded.
+//
+// A public page may add its scripts after the first paint (influencer.build's
+// home does, so the scripts do not take bandwidth from the largest paint). The
+// bundle waited for DOMContentLoaded only, which had already fired: no dropdown
+// was initialised, and the theme menu and the account menu did nothing when
+// clicked. Found by Paulo R. Lima on influencer.build, 08/12/2026.
+func TestBasecoatStartsWhenItArrivesAfterTheDocumentLoaded(t *testing.T) {
+	t.Parallel()
+
+	body, err := os.ReadFile("assets/basecoat.bundle.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`document\.readyState === 'loading'`).Match(body) {
+		t.Fatal("basecoat.bundle.js starts only on DOMContentLoaded: a bundle added after the load never starts its components")
+	}
+}

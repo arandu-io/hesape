@@ -179,10 +179,18 @@
     },
   };
 
-  document.addEventListener('DOMContentLoaded', () => {
+  // A page may add this bundle after its document has loaded (a public page that
+  // starts its behaviours after the first paint): DOMContentLoaded has already
+  // fired then, so start at once instead of waiting for an event that will not come.
+  const boot = () => {
     initAllComponents();
     startObserver();
-  });
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
 })();
 
 /* --- dropdown-menu --- */
