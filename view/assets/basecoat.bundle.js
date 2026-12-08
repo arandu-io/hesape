@@ -181,7 +181,9 @@
 
   // A page may add this bundle after its document has loaded (a public page that
   // starts its behaviours after the first paint): DOMContentLoaded has already
-  // fired then, so start at once instead of waiting for an event that will not come.
+  // fired then, so start without waiting for an event that will not come. The
+  // start waits for the end of this script all the same (a microtask), because the
+  // components below register themselves after this point of the bundle.
   const boot = () => {
     initAllComponents();
     startObserver();
@@ -189,7 +191,7 @@
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot);
   } else {
-    boot();
+    queueMicrotask(boot);
   }
 })();
 

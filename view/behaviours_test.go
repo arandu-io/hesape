@@ -99,4 +99,9 @@ func TestBasecoatStartsWhenItArrivesAfterTheDocumentLoaded(t *testing.T) {
 	if !regexp.MustCompile(`document\.readyState === 'loading'`).Match(body) {
 		t.Fatal("basecoat.bundle.js starts only on DOMContentLoaded: a bundle added after the load never starts its components")
 	}
+	// Started synchronously, it would run before the components further down the
+	// bundle register: every dropdown of a page with deferred scripts stayed dead.
+	if !regexp.MustCompile(`queueMicrotask\(boot\)`).Match(body) {
+		t.Fatal("basecoat.bundle.js must start after the bundle finished running (queueMicrotask), once its components are registered")
+	}
 }
