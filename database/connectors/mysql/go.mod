@@ -3,8 +3,8 @@ module github.com/arandu-io/hesape/database/connectors/mysql
 go 1.26.10
 
 require (
-	github.com/arandu-io/hesape v0.112.0
-	github.com/go-sql-driver/mysql v1.10.1
+	github.com/arandu-io/hesape v0.113.3
+	github.com/go-sql-driver/mysql v1.11.0
 )
 
 require (
