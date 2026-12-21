@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/arandu-io/hesape/auth"
 	"github.com/arandu-io/hesape/database"
@@ -797,6 +798,156 @@ func (s *EndpointService) Deliveries(ctx context.Context, actor auth.Subject, id
 		return nil, err
 	}
 	return Deliveries(s.db).Where("endpoint_id", "=", record.ID).OrderByDesc("created_at").OrderByDesc("id").Limit(limitOf(limit)).Get(ctx, g)
+}
+
+// DeliveryPageQuery narrows and positions one page of an endpoint's
+// deliveries, for DeliveriesPage.
+//
+// There is no tenant here and there must never be one: the endpoint is read
+// in the Grant's tenant.
+type DeliveryPageQuery struct {
+	// CreatedAfter keeps the deliveries created at or after it. Nil keeps
+	// every one.
+	CreatedAfter *time.Time
+	// CreatedBefore keeps the deliveries created before it. Nil keeps every
+	// one. Given with CreatedAfter, it must be later.
+	CreatedBefore *time.Time
+	// Status keeps the deliveries in one state: DeliveryPending,
+	// DeliveryProcessing, DeliveryDelivered or DeliveryFailed. Empty keeps
+	// every state. It is a string because Delivery.Status is one; the Status
+	// type belongs to Manager.
+	Status string
+	// After is the Next of the page before. Empty reads the first page.
+	After string
+	// Limit is the most deliveries one page holds: zero or less is 50, and
+	// more than 200 is 200.
+	Limit int
+}
+
+// DeliveryPage is one page of an endpoint's deliveries, newest first.
+type DeliveryPage struct {
+	// Deliveries are the page's deliveries, never nil.
+	Deliveries []*Delivery
+	// Next is the DeliveryPageQuery.After that reads the page after this one,
+	// under the same filters. Empty when this page is the last.
+	Next string
+}
+
+// DeliveriesPage returns one page of an endpoint's deliveries, newest first
+// by created_at and then by id, filtered by DeliveryPageQuery in the
+// database. It pages by keyset rather than by offset: a page's Next carries
+// the created_at and the id of its last delivery, and the next page starts
+// strictly after that pair, so deliveries recorded while someone pages never
+// repeat a row or skip one, and deliveries sharing a created_at are split by
+// id. Paging every Next to the end reads every delivery the endpoint has
+// kept.
+//
+// The endpoint is authorized as Deliveries authorizes it: EndpointView, then
+// the policy asked about the endpoint once read, a missing one and a refused
+// one both answered ErrNotFound. A status outside the four states, a period
+// that ends before it starts, or an After this method did not return is
+// answered as validation.Errors.
+func (s *EndpointService) DeliveriesPage(ctx context.Context, actor auth.Subject, id string, q DeliveryPageQuery) (DeliveryPage, error) {
+	g, err := auth.Authorize(ctx, s.policy, actor, EndpointView, Endpoint{})
+	if err != nil {
+		return DeliveryPage{}, err
+	}
+	at, afterID, errs := checkDeliveryPage(q)
+	if errs.Any() {
+		return DeliveryPage{}, errs
+	}
+	record, err := Endpoints(s.db).WhereKey(id).First(ctx, g)
+	if err != nil {
+		return DeliveryPage{}, err
+	}
+	if record, err = s.authorized(ctx, actor, EndpointView, record); err != nil {
+		return DeliveryPage{}, err
+	}
+	query := Deliveries(s.db).Where("endpoint_id", "=", record.ID)
+	if q.CreatedAfter != nil {
+		query = query.Where("created_at", ">=", q.CreatedAfter.UTC())
+	}
+	if q.CreatedBefore != nil {
+		query = query.Where("created_at", "<", q.CreatedBefore.UTC())
+	}
+	if q.Status != "" {
+		query = query.Where("status", "=", q.Status)
+	}
+	if afterID != "" {
+		query = query.Where(func(older *DeliveryQuery) {
+			older.Where("created_at", "<", at).OrWhere(func(equal *DeliveryQuery) {
+				equal.Where("created_at", "=", at).Where("id", "<", afterID)
+			})
+		})
+	}
+	limit := limitOf(q.Limit)
+	// One row more than the page says whether there is a page after it,
+	// without a count over the whole period.
+	rows, err := query.OrderByDesc("created_at").OrderByDesc("id").Limit(limit+1).Get(ctx, g)
+	if err != nil {
+		return DeliveryPage{}, err
+	}
+	page := DeliveryPage{Deliveries: rows}
+	if len(rows) > limit {
+		page.Deliveries = rows[:limit]
+		last := rows[limit-1]
+		page.Next = encodeDeliveryCursor(last.CreatedAt, last.ID)
+	}
+	if page.Deliveries == nil {
+		page.Deliveries = []*Delivery{}
+	}
+	return page, nil
+}
+
+// checkDeliveryPage validates a page query and answers the position its
+// After names, an empty id when it names none.
+func checkDeliveryPage(q DeliveryPageQuery) (time.Time, string, validation.Errors) {
+	errs := validation.Errors{}
+	switch q.Status {
+	case "", DeliveryPending, DeliveryProcessing, DeliveryDelivered, DeliveryFailed:
+	default:
+		errs.Add("status", "Choose pending, processing, delivered or failed.")
+	}
+	if q.CreatedAfter != nil && q.CreatedBefore != nil && !q.CreatedBefore.After(*q.CreatedAfter) {
+		errs.Add("created_before", "The end of the period must come after its start.")
+	}
+	var (
+		at time.Time
+		id string
+	)
+	if q.After != "" {
+		var ok bool
+		if at, id, ok = decodeDeliveryCursor(q.After); !ok {
+			errs.Add("after", "This cursor was not returned by this listing: start again without it.")
+		}
+	}
+	return at, id, errs
+}
+
+// encodeDeliveryCursor is the opaque position after a delivery: the
+// unpadded base64url of its created_at in RFC 3339 with nanoseconds, in
+// UTC, a '|' and its id. The time is the one read back from the database, so
+// the comparison the next page makes is against the value the column holds.
+func encodeDeliveryCursor(at time.Time, id string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(at.UTC().Format(time.RFC3339Nano) + "|" + id))
+}
+
+// decodeDeliveryCursor reads what encodeDeliveryCursor wrote, and reports
+// whether it was that.
+func decodeDeliveryCursor(cursor string) (time.Time, string, bool) {
+	raw, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil {
+		return time.Time{}, "", false
+	}
+	stamp, id, ok := strings.Cut(string(raw), "|")
+	if !ok || id == "" || len(id) > maxDeliveryIDLen || !utf8.ValidString(id) {
+		return time.Time{}, "", false
+	}
+	at, err := time.Parse(time.RFC3339Nano, stamp)
+	if err != nil {
+		return time.Time{}, "", false
+	}
+	return at.UTC(), id, true
 }
 
 // delivery reads one delivery of a stored endpoint and asks the policy about

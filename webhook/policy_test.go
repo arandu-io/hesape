@@ -13,6 +13,7 @@ import (
 	"github.com/arandu-io/hesape/database"
 	"github.com/arandu-io/hesape/database/model"
 	"github.com/arandu-io/hesape/database/query"
+	"github.com/arandu-io/hesape/validation"
 	"github.com/arandu-io/hesape/webhook"
 )
 
@@ -179,10 +180,14 @@ func TestTheServicesRefuseBeforeReachingTheModel(t *testing.T) {
 			return err
 		},
 		"Endpoint.Deliveries": func() error { _, err := endpoints.Deliveries(ctx, who, "e-1", 10); return err },
-		"Endpoint.Create":     func() error { _, _, err := endpoints.Create(ctx, who, validRequest()); return err },
-		"Call.List":           func() error { _, err := calls.List(ctx, who, webhook.CallFilter{}, database.Query{}); return err },
-		"Call.Find":           func() error { _, err := calls.Find(ctx, who, "c-1"); return err },
-		"Call.Process":        func() error { return calls.Process(ctx, who, "c-1") },
+		"Endpoint.DeliveriesPage": func() error {
+			_, err := endpoints.DeliveriesPage(ctx, who, "e-1", webhook.DeliveryPageQuery{})
+			return err
+		},
+		"Endpoint.Create": func() error { _, _, err := endpoints.Create(ctx, who, validRequest()); return err },
+		"Call.List":       func() error { _, err := calls.List(ctx, who, webhook.CallFilter{}, database.Query{}); return err },
+		"Call.Find":       func() error { _, err := calls.Find(ctx, who, "c-1"); return err },
+		"Call.Process":    func() error { return calls.Process(ctx, who, "c-1") },
 	} {
 		if err := call(); !errors.Is(err, auth.ErrForbidden) {
 			t.Fatalf("%s reached the Model before the policy refusal: %v", name, err)
@@ -423,5 +428,31 @@ func TestTheDefaultPolicyIsFiveAttemptsWithGrowingWaits(t *testing.T) {
 		!p.HonorRetryAfter || p.Retry != webhook.RetryTransient || p.HTTPSOnly || p.MaxRedirects != 5 ||
 		p.Timeout != webhook.DefaultTimeout || p.UserAgent != webhook.DefaultUserAgent || p.DisableAfter != 0 {
 		t.Fatalf("the default policy is %+v", p)
+	}
+}
+
+// TestAPageQueryIsRefusedAsInputBeforeTheData: a cursor the listing did not
+// return, a status outside the four states or a period that ends before it
+// starts is the caller's mistake, answered as validation.Errors on its field
+// rather than as a server error, and before any statement runs.
+func TestAPageQueryIsRefusedAsInputBeforeTheData(t *testing.T) {
+	t.Parallel()
+
+	module, err := webhook.New(webhook.Config{Key: []byte(testKey)}, nilHandle(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	end := start.Add(-time.Second)
+	for field, q := range map[string]webhook.DeliveryPageQuery{
+		"after":          {After: "%%%"},
+		"status":         {Status: "lost"},
+		"created_before": {CreatedAfter: &start, CreatedBefore: &end},
+	} {
+		_, err := module.EndpointService().DeliveriesPage(context.Background(), granted(webhook.EndpointView), "e-1", q)
+		var errs validation.Errors
+		if !errors.As(err, &errs) || len(errs[field]) == 0 {
+			t.Fatalf("%s: error = %v, want a validation error on %s", field, err, field)
+		}
 	}
 }
