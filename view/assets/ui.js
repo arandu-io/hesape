@@ -3809,7 +3809,12 @@
 
 			var reverse = ctx.props.reverse === true;
 
-			ctx.format = function () {
+			ctx.format = function (event) {
+				/* A keyboard that composes (Android's, and any IME) owns the
+				 * value until the composition ends: writing it now makes the
+				 * browser commit the composed text again, and the digit
+				 * before a separator is typed twice. compositionend formats. */
+				if (event && event.isComposing) return;
 				var pattern = maskFor(patterns, input.value);
 				var before = input.value;
 				var caret = input.selectionStart;
@@ -3853,6 +3858,7 @@
 			};
 
 			input.addEventListener('input', ctx.format);
+			input.addEventListener('compositionend', ctx.format);
 			/* Emptying a field that never matched, on the way out, is what the
 			 * plugin this borrows its vocabulary from calls clearIfNotMatch. A
 			 * half-typed value left behind is a value somebody submits without
@@ -3875,7 +3881,10 @@
 		},
 		destroyed: function (ctx) {
 			var input = ctx.element.matches('input') ? ctx.element : ctx.element.querySelector('input:not([type="hidden"])');
-			if (input && ctx.format) input.removeEventListener('input', ctx.format);
+			if (input && ctx.format) {
+				input.removeEventListener('input', ctx.format);
+				input.removeEventListener('compositionend', ctx.format);
+			}
 		},
 	});
 

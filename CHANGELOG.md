@@ -1,5 +1,10 @@
 # Release Notes
 
+## v0.113.4
+
+- **view: the mask waits for a composing keyboard.** The `mask` behaviour rewrote the value on every `input` event, also while the keyboard was still composing (`event.isComposing`), as Android's keyboards do for every digit. Writing the value mid-composition made the browser commit the composed text again, so the digit before each separator came out twice: a CPF typed as `52998224725` showed `529.998.222-44`, and the CNPJ and the phone the same way. The mask now skips composing input and formats on `compositionend`. Found in the QA of Guiaponto on 21/12/2026.
+- **What an application changes.** Nothing: raise the requirement to `v0.113.4`.
+
 ## [v0.113.1](https://github.com/arandu-io/hesape/compare/v0.113.0...v0.113.1) - 2026-12-01
 
 **Full Changelog**: https://github.com/arandu-io/hesape/compare/v0.113.0...v0.113.1
